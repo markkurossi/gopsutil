@@ -106,7 +106,7 @@ func InfoWithContext(_ context.Context) ([]InfoStat, error) {
 
 	var u32 uint32
 	if u32, err = unix.SysctlUint32("hw.clockrate"); err != nil {
-		return nil, err
+		u32 = 0
 	}
 	c.Mhz = float64(u32)
 
@@ -115,8 +115,15 @@ func InfoWithContext(_ context.Context) ([]InfoStat, error) {
 	}
 	c.Cores = int32(u32)
 
-	if c.ModelName, err = unix.Sysctl("hw.model"); err != nil {
-		return nil, err
+	c.ModelName, err = unix.Sysctl("hw.model")
+	if err != nil {
+		c.ModelName, err = unix.Sysctl("hw.fdt.model")
+	}
+	if err != nil {
+		c.ModelName, err = unix.Sysctl("hw.machine_arch")
+	}
+	if err != nil {
+		c.ModelName, err = unix.Sysctl("hw.machine")
 	}
 
 	ret := make([]InfoStat, num)
