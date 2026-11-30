@@ -9,7 +9,7 @@ const (
 	sizeofInt	= 0x4
 	sizeofLong	= 0x8
 	sizeofLongLong	= 0x8
-	sizeOfUtmpx	= 0xd0
+	sizeOfUtmpx	= 0xc5
 )
 
 type (
@@ -23,12 +23,11 @@ type (
 	Utmp	_cgopackage.Incomplete
 	Utmpx	struct {
 		Type		uint8
-		Tv		uint64
+		Pad_cgo_0	[8]byte
 		Id		[8]int8
-		Pid		uint32
+		Pad_cgo_1	[4]byte
 		User		[32]int8
 		Line		[16]int8
 		Host		[128]int8
-		Pad_cgo_0	[4]byte
 	}
 )
