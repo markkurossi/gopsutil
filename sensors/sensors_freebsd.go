@@ -12,23 +12,49 @@ import (
 	"github.com/shirou/gopsutil/v4/internal/common"
 )
 
-// deciKelvinToCelsius converts tenths of a Kelvin to degrees Celsius.
-// The FreeBSD kernel stores -1 when a sensor value is missing or invalid.
-func deciKelvinToCelsius(dK uint32) (float64, bool) {
-	if int32(dK) < 0 {
+// kelvinToCelsius converts a FreeBSD temperature sysctl value
+// into Celsius.
+//
+// FreeBSD supports:
+//
+//	IK:  deciKelvin
+//	IK3: milliKelvin
+//
+// A negative value indicates an invalid or unavailable sensor.
+func kelvinToCelsius(raw uint32) (float64, bool) {
+	v := int32(raw)
+	if v < 0 {
 		return 0, false
 	}
-	return float64(int32(dK)-2731) / 10.0, true
+
+	var celsius float64
+
+	switch {
+	case v >= 10000:
+		// IK3: milliKelvin.
+		celsius = float64(v)/1000.0 - 273.15
+
+	default:
+		// IK: deciKelvin.
+		// FreeBSD coretemp uses TZ_ZEROC = 2731.
+		celsius = float64(v-2731) / 10.0
+	}
+
+	// Reject implausible readings rather than reporting
+	// corrupted values as temperatures.
+	if celsius < -100 || celsius > 200 {
+		return 0, false
+	}
+
+	return celsius, true
 }
 
-// sysctlDeciKelvin reads an "IK" sysctl and converts it to Celsius.
-// The kernel stores -1 when the value is missing or invalid.
-func sysctlDeciKelvin(name string) (float64, bool) {
+func sysctlTemperature(name string) (float64, bool) {
 	v, err := unix.SysctlUint32(name)
 	if err != nil {
 		return 0, false
 	}
-	return deciKelvinToCelsius(v)
+	return kelvinToCelsius(v)
 }
 
 func TemperaturesWithContext(ctx context.Context) ([]TemperatureStat, error) {
@@ -41,13 +67,13 @@ func TemperaturesWithContext(ctx context.Context) ([]TemperatureStat, error) {
 	// 1. CPU core temperatures via dev.cpu.%d.temperature
 	if ncpu, err := unix.SysctlUint32("hw.ncpu"); err == nil {
 		for i := 0; i < int(ncpu); i++ {
-			temp, ok := sysctlDeciKelvin(fmt.Sprintf("dev.cpu.%d.temperature", i))
+			temp, ok := sysctlTemperature(fmt.Sprintf("dev.cpu.%d.temperature", i))
 			if !ok {
 				continue
 			}
 
 			var crit float64
-			if tjmax, ok := sysctlDeciKelvin(fmt.Sprintf("dev.cpu.%d.coretemp.tjmax", i)); ok {
+			if tjmax, ok := sysctlTemperature(fmt.Sprintf("dev.cpu.%d.coretemp.tjmax", i)); ok {
 				crit = tjmax
 			}
 
@@ -65,18 +91,18 @@ func TemperaturesWithContext(ctx context.Context) ([]TemperatureStat, error) {
 		if err != nil {
 			break
 		}
-		temp, ok := deciKelvinToCelsius(v)
+		temp, ok := kelvinToCelsius(v)
 		if !ok {
 			continue
 		}
 
 		var high float64
-		if hot, ok := sysctlDeciKelvin(fmt.Sprintf("hw.acpi.thermal.tz%d._HOT", i)); ok {
+		if hot, ok := sysctlTemperature(fmt.Sprintf("hw.acpi.thermal.tz%d._HOT", i)); ok {
 			high = hot
 		}
 
 		var crit float64
-		if crt, ok := sysctlDeciKelvin(fmt.Sprintf("hw.acpi.thermal.tz%d._CRT", i)); ok {
+		if crt, ok := sysctlTemperature(fmt.Sprintf("hw.acpi.thermal.tz%d._CRT", i)); ok {
 			crit = crt
 		}
 
